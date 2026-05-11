@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Stick Soccer</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      font-family: 'Segoe UI', sans-serif;
+    }
+
+    body {
+      overflow: hidden;
+      background: linear-gradient(to bottom, #59c173, #5d26c1);
+    }
+
+    canvas {
+      display: block;
+      background: linear-gradient(to bottom, #6ec6ff 0%, #6ec6ff 55%, #2ecc71 55%, #27ae60 100%);
+    }
+
+    h1 {
+      position: absolute;
+      top: 10px;
+      width: 100%;
+      text-align: center;
+      color: white;
+      font-size: 48px;
+      font-weight: bold;
+      letter-spacing: 2px;
+      text-shadow: 0 0 15px rgba(0,0,0,0.5);
+      z-index: 10;
+      animation: pulse 2s infinite;
+    }
+
+    #scoreboard {
+      position: absolute;
+      top: 80px;
+      width: 100%;
+      text-align: center;
+      color: white;
+      font-size: 34px;
+      font-weight: bold;
+      text-shadow: 0 0 10px black;
+      z-index: 10;
+    }
+
+    #controls {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.35);
+      padding: 12px 25px;
+      border-radius: 16px;
+      color: white;
+      font-size: 18px;
+      backdrop-filter: blur(5px);
+      box-shadow: 0 0 15px rgba(0,0,0,0.3);
+      z-index: 10;
+    }
+
+    .goal-message {
+      position: absolute;
+      top: 40%;
+      width: 100%;
+      text-align: center;
+      font-size: 90px;
+      color: yellow;
+      font-weight: bold;
+      opacity: 0;
+      transform: scale(0.5);
+      transition: all 0.4s ease;
+      text-shadow: 0 0 20px black;
+      z-index: 50;
+    }
+
+    .show {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    #winner {
+      position: absolute;
+      top: 50%;
+      width: 100%;
+      text-align: center;
+      color: white;
+      font-size: 70px;
+      font-weight: bold;
+      display: none;
+      text-shadow: 0 0 15px black;
+      z-index: 60;
+    }
+
+    @keyframes pulse {
+      0% {
+        transform: scale(1);
+      }
+      50% {
+        transform: scale(1.03);
+      }
+      100% {
+        transform: scale(1);
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>⚽ Stick Soccer ⚽</h1>
+  <div id="scoreboard">Jogador 0 x 0 CPU</div>
+  <div id="goalText" class="goal-message">GOOOL!</div>
+  <div id="controls">
+    ⬅ ➡ mover | ⬆ pular | Espaço chutar
+  </div>
+
+  <canvas id="game"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    const gravity = 0.6;
+    const ground = canvas.height - 140;
+
+    let playerScore = 0;
+    let cpuScore = 0;
+    const maxGoals = 5;
+
+    const scoreboard = document.getElementById('scoreboard');
+    const goalText = document.getElementById('goalText');
+
+    const winnerText = document.createElement('div');
+    winnerText.id = 'winner';
+    document.body.appendChild(winnerText);
+
+    const crowd = [];
+
+    for (let i = 0; i < 80; i++) {
+      crowd.push({
+        x: Math.random() * canvas.width,
+        y: Math.random() * 120,
+        color: `hsl(${Math.random() * 360}, 100%, 70%)`
+      });
+    }
+
+    const keys = {};
+
+    class StickPlayer {
+      constructor(x, color, cpu = false) {
+        this.x = x;
+        this.y = ground;
+        this.color = color;
+        this.vx = 0;
+        this.vy = 0;
+        this.speed = 7;
+        this.jump = -14;
+        this.cpu = cpu;
+      }
+
+      draw() {
+        ctx.strokeStyle = this.color;
+        ctx.lineWidth = 5;
+
+        ctx.beginPath();
+        ctx.arc(this.x, this.y - 60, 15, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(this.x, this.y - 45);
+        ctx.lineTo(this.x, this.y);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(this.x - 20, this.y - 25);
+        ctx.lineTo(this.x + 20, this.y - 25);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(this.x, this.y);
+        ctx.lineTo(this.x - 18, this.y + 28);
+        ctx.moveTo(this.x, this.y);
+        ctx.lineTo(this.x + 18, this.y + 28);
+        ctx.stroke();
+      }
+
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+
+        this.vy += gravity;
+
+        if (this.y > ground) {
+          this.y = ground;
+          this.vy = 0;
+        }
+
+        if (this.x < 40) this.x = 40;
+        if (this.x > canvas.width - 40) this.x = canvas.width - 40;
+
+        this.draw();
+      }
+    }
+
+    class Ball {
+      constructor() {
+        this.reset();
+      }
+
+      reset() {
+        this.x = canvas.width / 2;
+        this.y = 220;
+        this.radius = 20;
+        this.vx = (Math.random() - 0.5) * 10;
+        this.vy = -2;
+        this.rotation = 0;
+      }
+
+      draw() {
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.rotation);
+
+        ctx.fillStyle = 'white';
+        ctx.beginPath();
+        ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'black';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.restore();
+      }
+
+      update() {
+        this.x += this.vx;
+        this.y += this.vy;
+        this.rotation += this.vx * 0.02;
+
+        this.vy += gravity;
+
+        if (this.y + this.radius > ground + 30) {
+          this.y = ground + 30 - this.radius;
+          this.vy *= -0.8;
+        }
+
+        if (this.x - this.radius < 0 || this.x + this.radius > canvas.width) {
+          this.vx *= -1;
+        }
+
+        this.vx *= 0.995;
+
+        this.draw();
+      }
+    }
+
+    const player = new StickPlayer(150, '#00bfff');
+    const cpu = new StickPlayer(canvas.width - 150, '#ff3b3b', true);
+    const ball = new Ball();
+
+    function drawCrowd() {
+      crowd.forEach(person => {
+        ctx.fillStyle = person.color;
+        ctx.beginPath();
+        ctx.arc(person.x, person.y, 5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+
+    function drawField() {
+      drawCrowd();
+
+      ctx.strokeStyle = 'white';
+      ctx.lineWidth = 5;
+
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2, canvas.height);
+      ctx.lineTo(canvas.width / 2, ground + 60);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(canvas.width / 2, ground + 20, 90, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeRect(0, ground - 40, 90, 120);
+      ctx.strokeRect(canvas.width - 90, ground - 40, 90, 120);
+    }
+
+    function collision(playerObj) {
+      const dx = ball.x - playerObj.x;
+      const dy = ball.y - playerObj.y;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist < 60) {
+        ball.vx = dx * 0.3;
+        ball.vy = -10;
+      }
+    }
+
+    function cpuAI() {
+      cpu.vx = ball.x > cpu.x ? 3 : -3;
+
+      if (ball.y < cpu.y - 90 && cpu.y >= ground) {
+        cpu.vy = cpu.jump;
+      }
+    }
+
+    function updateScore() {
+      scoreboard.innerHTML = `Jogador ${playerScore} ⚽ ${cpuScore} CPU`;
+    }
+
+    function showGoal() {
+      goalText.classList.add('show');
+
+      setTimeout(() => {
+        goalText.classList.remove('show');
+      }, 1200);
+    }
+
+    function resetGamePositions() {
+      player.x = 150;
+      cpu.x = canvas.width - 150;
+      player.y = ground;
+      cpu.y = ground;
+      ball.reset();
+    }
+
+    function checkWinner() {
+      if (playerScore >= maxGoals) {
+        winnerText.style.display = 'block';
+        winnerText.innerHTML = '🏆 VOCÊ VENCEU!';
+      }
+
+      if (cpuScore >= maxGoals) {
+        winnerText.style.display = 'block';
+        winnerText.innerHTML = '💀 CPU VENCEU!';
+      }
+    }
+
+    function goalCheck() {
+      if (ball.x + ball.radius >= canvas.width - 10 && ball.y > ground - 40) {
+        playerScore++;
+        updateScore();
+        showGoal();
+        resetGamePositions();
+        checkWinner();
+      }
+
+      if (ball.x - ball.radius <= 10 && ball.y > ground - 40) {
+        cpuScore++;
+        updateScore();
+        showGoal();
+        resetGamePositions();
+        checkWinner();
+      }
+    }
+
+    function controls() {
+      player.vx = 0;
+
+      if (keys['ArrowLeft']) player.vx = -player.speed;
+      if (keys['ArrowRight']) player.vx = player.speed;
+    }
+
+    window.addEventListener('keydown', e => {
+      keys[e.key] = true;
+
+      if (e.key === 'ArrowUp' && player.y >= ground) {
+        player.vy = player.jump;
+      }
+
+      if (e.key === ' ') {
+        const dx = ball.x - player.x;
+        const dy = ball.y - player.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+
+        if (dist < 100) {
+          ball.vx += dx * 0.5;
+          ball.vy = -15;
+        }
+      }
+    });
+
+    window.addEventListener('keyup', e => {
+      keys[e.key] = false;
+    });
+
+    function gameLoop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      drawField();
+      controls();
+      cpuAI();
+
+      player.update();
+      cpu.update();
+      ball.update();
+
+      collision(player);
+      collision(cpu);
+
+      goalCheck();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    updateScore();
+    gameLoop();
+
+    window.addEventListener('resize', () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    });
+  </script>
+</body>
+</html>
